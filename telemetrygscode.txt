@@ -3,15 +3,17 @@
 // Stored securely in Project Settings > Script Properties
 // ==========================================
 var scriptProps = PropertiesService.getScriptProperties();
-var TWILIO_ACCOUNT_SID = scriptProps.getProperty("TWILIO_ACCOUNT_SID");
-var TWILIO_AUTH_TOKEN  = scriptProps.getProperty("TWILIO_AUTH_TOKEN");
-var TWILIO_FROM_NUMBER = scriptProps.getProperty("TWILIO_FROM_NUMBER");
-var ALARM_ACK_PIN      = scriptProps.getProperty("ALARM_ACK_PIN");
-var SECRET_DASH_PASS   = scriptProps.getProperty("SECRET_DASH_PASS");
+var TWILIO_ACCOUNT_SID    = scriptProps.getProperty("TWILIO_ACCOUNT_SID");
+var TWILIO_AUTH_TOKEN     = scriptProps.getProperty("TWILIO_AUTH_TOKEN");
+var TWILIO_FROM_NUMBER    = scriptProps.getProperty("TWILIO_FROM_NUMBER");
+var TWILIO_WEBHOOK_SECRET = scriptProps.getProperty("TWILIO_WEBHOOK_SECRET");
+var ALARM_ACK_PIN         = scriptProps.getProperty("ALARM_ACK_PIN");
+var SECRET_DASH_PASS      = scriptProps.getProperty("SECRET_DASH_PASS");
+var ESP32_API_KEY         = scriptProps.getProperty("ESP32_API_KEY");
 
 var M3_TO_GALLONS = 264.172;
 var SNOOZE_DURATION_MINUTES = 30;
-var SNOOZE_FOOTER = "\n\nRespond with SNOOZE to pause messages for 30 minutes.";
+var SNOOZE_FOOTER = "\nReply SNOOZE to pause 30m.";
 var ARCHIVE_FOLDER_NAME = "CVEWS Telemetry Archives";
 
 var LOG_HEADERS = [
@@ -26,6 +28,7 @@ var LOG_HEADERS = [
 
 // Returns the sheet for a given Date (defaults to now), creating it with headers if missing
 function getMonthlySheet(ss, targetDate) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
   var dateObj = targetDate || new Date();
   var tz = Session.getScriptTimeZone();
   var sheetName = Utilities.formatDate(dateObj, tz, "yyyy-MM");
@@ -142,16 +145,17 @@ function validateRecipientCredentials(enteredName, enteredPin) {
   return false;
 }
 
-function sendTwilioSms(toPhone, bodyText) {
+function sendTwilioSms(toPhone, bodyText, includeSnooze) {
   var formattedTo = formatToE164(toPhone);
   if (!formattedTo) {
     Logger.log("Skipping SMS dispatch: Invalid phone number format: " + toPhone);
     return;
   }
 
-  // Append snooze prompt to every outbound text if not already present
+  // Append snooze prompt to outbound text unless explicitly disabled
+  var shouldAppendSnooze = (includeSnooze !== false);
   var finalBody = String(bodyText || "");
-  if (finalBody.toLowerCase().indexOf("respond with snooze") === -1) {
+  if (shouldAppendSnooze && finalBody.toLowerCase().indexOf("respond with snooze") === -1) {
     finalBody += SNOOZE_FOOTER;
   }
 
@@ -178,7 +182,7 @@ function sendTwilioSms(toPhone, bodyText) {
   }
 }
 
-function dispatchSmsToRecipients(messageBody) {
+function dispatchSmsToRecipients(messageBody, includeSnooze) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var recipientSheet = ss.getSheetByName("Recipients");
   if (!recipientSheet) {
@@ -207,7 +211,7 @@ function dispatchSmsToRecipients(messageBody) {
       }
     }
 
-    sendTwilioSms(phone, messageBody);
+    sendTwilioSms(phone, messageBody, includeSnooze);
   }
 }
 
@@ -221,10 +225,9 @@ function handleIncomingTwilioSms(ss, fromNumber, messageBody) {
 
   var recipientSheet = ss.getSheetByName("Recipients");
   if (!recipientSheet || recipientSheet.getLastRow() < 2 || !formattedFrom) {
-    replyMessage = "Your number was not found on the CVEWS alert list.";
-    return ContentService.createTextOutput(
-      '<?xml version="1.0" encoding="UTF-8"?><Response><Message>' + escapeXml(replyMessage) + '</Message></Response>'
-    ).setMimeType(ContentService.MimeType.XML);
+    replyMessage = "Number not found on CVEWS alert list.";
+    if (formattedFrom) sendTwilioSms(formattedFrom, replyMessage, false);
+    return ContentService.createTextOutput("");
   }
 
   var lastRow = recipientSheet.getLastRow();
@@ -238,13 +241,12 @@ function handleIncomingTwilioSms(ss, fromNumber, messageBody) {
   }
 
   if (matchedRows.length === 0) {
-    replyMessage = "Your number was not found on the CVEWS alert list.";
+    replyMessage = "Number not found on CVEWS alert list.";
   } else if (cleanBody === "SNOOZE" || cleanBody.indexOf("SNOOZE") === 0) {
     var snoozeUntil = new Date(Date.now() + (SNOOZE_DURATION_MINUTES * 60 * 1000));
     var tz = Session.getScriptTimeZone();
     var formattedResumeTime = Utilities.formatDate(snoozeUntil, tz, "h:mm a");
 
-    // Ensure Column F header exists
     if (!recipientSheet.getRange(1, 6).getValue()) {
       recipientSheet.getRange(1, 6).setValue("Snoozed Until").setFontWeight("bold");
     }
@@ -254,20 +256,20 @@ function handleIncomingTwilioSms(ss, fromNumber, messageBody) {
     });
     SpreadsheetApp.flush();
 
-    replyMessage = "CVEWS alerts paused for " + SNOOZE_DURATION_MINUTES + " minutes (until " + formattedResumeTime + "). Reply RESUME anytime to turn them back on.";
+    replyMessage = "CVEWS alerts paused 30m (until " + formattedResumeTime + "). Reply RESUME to unpause.";
   } else if (cleanBody === "RESUME" || cleanBody === "UNPAUSE" || cleanBody === "UNSNOOZE") {
     matchedRows.forEach(function(rowIdx) {
       recipientSheet.getRange(rowIdx, 6).clearContent();
     });
     SpreadsheetApp.flush();
 
-    replyMessage = "CVEWS alerts have been resumed.";
+    replyMessage = "CVEWS alerts resumed.";
   } else {
-    replyMessage = "Unrecognized command. Reply SNOOZE to pause alerts for 30 minutes, RESUME to unpause, or STOP to unsubscribe.";
+    replyMessage = "Commands: SNOOZE (pause 30m), RESUME, or STOP.";
   }
 
-  var twiml = '<?xml version="1.0" encoding="UTF-8"?><Response><Message>' + escapeXml(replyMessage) + '</Message></Response>';
-  return ContentService.createTextOutput(twiml).setMimeType(ContentService.MimeType.XML);
+  sendTwilioSms(formattedFrom, replyMessage, false);
+  return ContentService.createTextOutput("");
 }
 
 // ==========================================
@@ -303,9 +305,17 @@ function doPost(e) {
     Logger.log("Incoming doPost rawContents: " + rawContents);
 
     // ----------------------------------------------------
-    // CHECK 0: Incoming Twilio SMS Webhook (From & Body)
+    // CHECK 0: Incoming Twilio SMS Webhook (From & Body + Secret)
     // ----------------------------------------------------
     if (e && e.parameter && e.parameter.From && typeof e.parameter.Body !== "undefined") {
+      var submittedTwilioSecret = String(e.parameter.twilio_secret || "").trim();
+      var validTwilioSecret = String(TWILIO_WEBHOOK_SECRET || "").trim();
+
+      if (!validTwilioSecret || submittedTwilioSecret !== validTwilioSecret) {
+        Logger.log("Unauthorized Twilio webhook attempt blocked.");
+        return ContentService.createTextOutput("");
+      }
+
       return handleIncomingTwilioSms(ss, e.parameter.From, e.parameter.Body);
     }
 
@@ -356,12 +366,44 @@ function doPost(e) {
     }
 
     // ----------------------------------------------------
-    // CHECK 2: ESP32 JSON Payload Ingestion
+    // CHECK 2: JSON Payload Validation
     // ----------------------------------------------------
     var payloadData = parsedJson;
     if (!payloadData) {
       Logger.log("Invalid or unrecognized data: " + rawContents);
       return ContentService.createTextOutput(JSON.stringify({"status": "error", "message": "Invalid JSON or unrecognized form data"}))
+                           .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // ----------------------------------------------------
+    // CHECK 3: Web Dashboard Alarm Acknowledgment (Uses Name + PIN)
+    // ----------------------------------------------------
+    if (payloadData.action === "alarm_ack") {
+      var techName = String(payloadData.name || "").trim();
+      var enteredPin = String(payloadData.pin || "").trim();
+
+      if (!validateRecipientCredentials(techName, enteredPin)) {
+        return ContentService.createTextOutput(JSON.stringify({ "status": "error", "message": "Invalid Name or PIN" }))
+                             .setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var ackMessage = techName + " Acknowledged the Alarm and is investigating";
+      dispatchSmsToRecipients(ackMessage);
+
+      return ContentService.createTextOutput(JSON.stringify({ "status": "success", "message": ackMessage }))
+                           .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // ----------------------------------------------------
+    // CHECK 4: ESP32 API Key Gatekeeper
+    // Blocks all hardware actions & telemetry without valid ESP32_API_KEY
+    // ----------------------------------------------------
+    var submittedKey = String(payloadData.api_key || "").trim();
+    var validKey = String(ESP32_API_KEY || "").trim();
+
+    if (!validKey || submittedKey !== validKey) {
+      Logger.log("Unauthorized ESP32 POST attempt blocked.");
+      return ContentService.createTextOutput(JSON.stringify({ "status": "error", "message": "Unauthorized: Invalid or missing API key" }))
                            .setMimeType(ContentService.MimeType.JSON);
     }
     
@@ -396,81 +438,18 @@ function doPost(e) {
       // Lock in today's date BEFORE sending so concurrent/rapid requests cannot duplicate
       scriptProps.setProperty("LAST_NOON_TEST_DATE", todayKey);
 
-      var histData = getRecentTelemetryRows(ss, 3000); // ~2880 rows per 24h across month boundary
-      var snapshotLines = [];
-      
+      var histData = getRecentTelemetryRows(ss, 10);
+      var alm = "UNKNOWN";
+
       if (histData.length > 0) {
         var rData = histData[histData.length - 1];
-        
-        var rowTime = Utilities.formatDate(new Date(rData[0]), tz, "MM/dd HH:mm:ss");
-        var tkSm    = Math.round(Number(rData[1]) || 0);
-        var tkLg    = Math.round(Number(rData[2]) || 0);
-        var flow    = (Number(rData[3]) || 0).toFixed(1);
-        var cl2     = (Number(rData[4]) || 0).toFixed(2);
-        var alm     = (rData[11] == 1 || rData[11] === "TRIPPED") ? "TRIPPED" : "CLEAR";
-
-        var utHi    = (rData[15] == 1) ? "ALARM" : "OK";
-        var utLo    = (rData[16] == 1) ? "ALARM" : "OK";
-        var ltHi    = (rData[17] == 1) ? "ALARM" : "OK";
-        var ltLo    = (rData[18] == 1) ? "ALARM" : "OK";
-
-        // Calculate prior 24h runtime (in minutes, at 0.5 min per 30s row)
-        var now = new Date();
-        var cutoffTime24h = new Date(now.getTime() - (24 * 60 * 60 * 1000));
-        var w1Mins = 0, p1Mins = 0, p2Mins = 0;
-
-        for (var i = histData.length - 1; i >= 0; i--) {
-          var rowDate = new Date(histData[i][0]);
-          if (rowDate >= cutoffTime24h) {
-            if (histData[i][5] == 1)  w1Mins += 0.5;
-            if (histData[i][9] == 1)  p1Mins += 0.5;
-            if (histData[i][10] == 1) p2Mins += 0.5;
-          } else {
-            break;
-          }
-        }
-
-        var w1Hrs = (w1Mins / 60).toFixed(1);
-        var smallBoosterHrs = (p1Mins / 60).toFixed(1);
-        var bigBoosterHrs   = (p2Mins / 60).toFixed(1);
-
-        snapshotLines = [
-          "Latest Log: " + rowTime,
-          "• 4,000 Gal Reservoir: " + tkSm + " gal (Hi: " + ltHi + " | Lo: " + ltLo + ")",
-          "• 70,000 Gal Reservoir: " + tkLg + " gal (Hi: " + utHi + " | Lo: " + utLo + ")",
-          "• Cl2: " + cl2 + " mg/L",
-          "• Flow: " + flow + " GPM",
-          "• Well 1 (24h): " + w1Hrs + "h",
-          "• Boosters (24h): 7.5hp:" + smallBoosterHrs + "h | 5hp:" + bigBoosterHrs + "h",
-          "• System Alarm: " + alm
-        ];
+        alm = (rData[11] == 1 || rData[11] === "TRIPPED") ? "TRIPPED" : "CLEAR";
       }
 
-      var testText = "CVEWS System Messaging Daily Test Text. (Some analog values aren't being monitored yet)";
-      if (snapshotLines.length > 0) {
-        testText += "\n\n" + snapshotLines.join("\n");
-      }
-      testText += "\n\nDashboard: https://htijohnson.github.io/CVEWS/";
+      var testText = "CVEWS System Daily Test. Alarm-" + alm + ". https://htijohnson.github.io/CVEWS/";
 
-      dispatchSmsToRecipients(testText);
+      dispatchSmsToRecipients(testText, false);
       return ContentService.createTextOutput(JSON.stringify({"status": "daily_test_sms_dispatched"}))
-                           .setMimeType(ContentService.MimeType.JSON);
-    }
-
-    // Check for Alarm Acknowledgment SMS
-    if (payloadData.action === "alarm_ack") {
-      var techName = String(payloadData.name || "").trim();
-      var enteredPin = String(payloadData.pin || "").trim();
-
-      if (!validateRecipientCredentials(techName, enteredPin)) {
-        return ContentService.createTextOutput(JSON.stringify({ "status": "error", "message": "Invalid Name or PIN" }))
-                             .setMimeType(ContentService.MimeType.JSON);
-      }
-
-      var ackMessage = techName + " Acknowledged the Alarm and is investigating";
-      dispatchSmsToRecipients(ackMessage);
-
-      return ContentService.createTextOutput(JSON.stringify({ "status": "success", "message": ackMessage }))
                            .setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -712,6 +691,25 @@ function generateVolumetricYieldReport(ss, startIso, endIso, resolution) {
 // 4. WEBPAGE API ENTRANCE (GET METHOD)
 // ==========================================
 function doGet(e) {
+  // Handle Incoming Twilio SMS Webhook via HTTP GET (avoids 15s POST redirect timeout)
+  if (e && e.parameter && e.parameter.From && typeof e.parameter.Body !== "undefined") {
+    var submittedTwilioSecret = String(e.parameter.twilio_secret || "").trim();
+    var validTwilioSecret = String(TWILIO_WEBHOOK_SECRET || "").trim();
+
+    if (!validTwilioSecret || submittedTwilioSecret !== validTwilioSecret) {
+      Logger.log("Unauthorized Twilio GET webhook attempt blocked.");
+      return ContentService.createTextOutput("");
+    }
+
+    var mLock = LockService.getScriptLock();
+    try {
+      mLock.waitLock(10000);
+      return handleIncomingTwilioSms(SpreadsheetApp.getActiveSpreadsheet(), e.parameter.From, e.parameter.Body);
+    } finally {
+      mLock.releaseLock();
+    }
+  }
+
   // Handle Secret Control Dashboard Password Check (against SECRET_DASH_PASS Script Property)
   if (e && e.parameter && e.parameter.type === "verify_secret") {
     var submittedPass = String(e.parameter.pass || "").trim();
