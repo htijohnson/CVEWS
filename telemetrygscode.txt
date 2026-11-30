@@ -11,6 +11,18 @@ var ALARM_ACK_PIN         = scriptProps.getProperty("ALARM_ACK_PIN");
 var SECRET_DASH_PASS      = scriptProps.getProperty("SECRET_DASH_PASS");
 var ESP32_API_KEY         = scriptProps.getProperty("ESP32_API_KEY");
 
+// ==========================================
+// SECURITY SETTINGS (safe defaults - tune if needed)
+// ==========================================
+var ACK_MAX_FAILURES       = 25;     // failed alarm-ack attempts allowed before a temporary lockout
+var ACK_LOCKOUT_SECONDS    = 900;    // lockout window (15 min)
+var SECRET_MAX_FAILURES    = 15;     // failed secret-dashboard password attempts before a temporary lockout
+var SECRET_LOCKOUT_SECONDS = 900;
+var OPTIN_MAX_PER_HOUR     = 25;     // max NEW SMS sign-ups accepted per hour (all callers combined)
+var OPTIN_ALLOWED_PREFIX   = "+1";   // only US/Canada numbers accepted by the public form ("" = allow any country)
+var YIELD_REPORT_MAX_DAYS  = 732;    // longest date range the yield report will process
+var ACK_APPROVAL_HEADER    = "Approved"; // Recipients column G header (see setupAckApprovals)
+
 var M3_TO_GALLONS = 264.172;
 var SNOOZE_DURATION_MINUTES = 30;
 var SNOOZE_FOOTER = "\nReply SNOOZE to pause 30m.";
@@ -104,45 +116,103 @@ function escapeXml(unsafe) {
   });
 }
 
+// Neutralizes values that Google Sheets could interpret as a formula (=, +, -, @) and trims length
+function neutralizeCell(value, maxLen) {
+  var s = String(value === undefined || value === null ? "" : value);
+  s = s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+  if (maxLen && s.length > maxLen) s = s.substring(0, maxLen);
+  if (/^\s*[=+\-@]/.test(s)) s = " " + s;
+  return s;
+}
+
+// Keeps only characters that are safe to echo inside an SMS (letters, digits, space, apostrophe, hyphen)
+function sanitizeDisplayName(value) {
+  var s = String(value || "").replace(/[^A-Za-z0-9 '\-\u00C0-\u024F]/g, "");
+  s = s.replace(/\s+/g, " ").trim();
+  if (s.length > 40) s = s.substring(0, 40).trim();
+  return s;
+}
+
+// Removes PINs / keys / secrets from text before it is written to the execution log
+function redactSecrets(text) {
+  return String(text || "")
+    .replace(/("(?:api_key|pin|twilio_secret)"\s*:\s*)("[^"]*"|[^,}\s]+)/gi, '$1"[redacted]"')
+    .replace(/((?:api_key|pin|twilio_secret)=)[^&]*/gi, '$1[redacted]');
+}
+
+function isAckLockedOut() {
+  var n = parseInt(CacheService.getScriptCache().get("ack_fail_count") || "0", 10);
+  return n >= ACK_MAX_FAILURES;
+}
+
+function recordAckFailure() {
+  var cache = CacheService.getScriptCache();
+  var n = parseInt(cache.get("ack_fail_count") || "0", 10) + 1;
+  cache.put("ack_fail_count", String(n), ACK_LOCKOUT_SECONDS);
+}
+
 // Validates that PIN matches the last 4 of Column 3 (Phone) AND
-// entered name matches (or is a part of) Column 2 (Full Name) on that same row
-function validateRecipientCredentials(enteredName, enteredPin) {
+// entered name matches (or is a part of) Column 2 (Full Name) on that same row.
+// Returns the safe display name to use in the acknowledgment text, or null if invalid.
+// If setupAckApprovals() has been run, the recipient's row must also be marked approved in Column G.
+function resolveAckIdentity(enteredName, enteredPin) {
   var cleanPin = String(enteredPin || "").trim();
   var cleanName = String(enteredName || "").trim().toLowerCase();
 
-  if (!cleanPin || !cleanName) return false;
+  if (!cleanPin || !cleanName) return null;
 
-  // Master/Admin PIN override check
-  if (cleanPin === String(ALARM_ACK_PIN).trim()) {
-    return true;
+  // Master/Admin PIN override check (ignored if no master PIN is configured)
+  var masterPin = String(ALARM_ACK_PIN || "").trim();
+  if (masterPin && cleanPin === masterPin) {
+    return sanitizeDisplayName(enteredName) || "Admin";
   }
+
+  if (cleanName.length < 2) return null;
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var recipientSheet = ss.getSheetByName("Recipients");
-  if (!recipientSheet) return false;
+  if (!recipientSheet) return null;
 
   var lastRow = recipientSheet.getLastRow();
-  if (lastRow < 2) return false;
+  if (lastRow < 2) return null;
 
-  // Read Column 2 (Full Name) and Column 3 (Phone / Target)
-  var data = recipientSheet.getRange(2, 2, lastRow - 1, 2).getValues();
+  // Column G approval is only enforced after setupAckApprovals() has been run once
+  var approvalEnforced = false;
+  if (recipientSheet.getMaxColumns() >= 7) {
+    approvalEnforced = (String(recipientSheet.getRange(1, 7).getValue()).trim() === ACK_APPROVAL_HEADER);
+  }
+
+  // Read Column 2 (Full Name) and Column 3 (Phone / Target) - plus through Column 7 when approvals are enforced
+  var width = approvalEnforced ? 6 : 2;
+  var data = recipientSheet.getRange(2, 2, lastRow - 1, width).getValues();
 
   for (var i = 0; i < data.length; i++) {
-    var sheetName = String(data[i][0] || "").trim().toLowerCase();
+    var rawName = String(data[i][0] || "").trim();
+    var sheetName = rawName.toLowerCase();
+    if (!sheetName) continue; // a blank name must never match anything
     var rawPhone = String(data[i][1] || "").replace(/\D/g, "");
 
-    if (rawPhone.length >= 4) {
-      var lastFour = rawPhone.slice(-4);
+    if (rawPhone.length < 4) continue;
 
-      if (cleanPin === lastFour) {
-        if (sheetName.indexOf(cleanName) !== -1 || cleanName.indexOf(sheetName) !== -1) {
-          return true;
-        }
+    if (approvalEnforced) {
+      var approved = String(data[i][5] || "").trim().toUpperCase();
+      if (approved !== "Y" && approved !== "YES" && approved !== "TRUE") continue;
+    }
+
+    var lastFour = rawPhone.slice(-4);
+    if (cleanPin === lastFour) {
+      if (sheetName.indexOf(cleanName) !== -1 || cleanName.indexOf(sheetName) !== -1) {
+        return sanitizeDisplayName(rawName) || "Technician";
       }
     }
   }
 
-  return false;
+  return null;
+}
+
+// Kept for backward compatibility
+function validateRecipientCredentials(enteredName, enteredPin) {
+  return resolveAckIdentity(enteredName, enteredPin) !== null;
 }
 
 function sendTwilioSms(toPhone, bodyText, includeSnooze) {
@@ -275,7 +345,30 @@ function handleIncomingTwilioSms(ss, fromNumber, messageBody) {
 // ==========================================
 // OPT-IN RECORD WRITER (USED BY GET & POST)
 // ==========================================
+// Returns true if another NEW sign-up is allowed this hour (and counts it)
+function allowOptInNow() {
+  var cache = CacheService.getScriptCache();
+  var key = "optin_" + Utilities.formatDate(new Date(), "UTC", "yyyyMMddHH");
+  var n = parseInt(cache.get(key) || "0", 10);
+  if (n >= OPTIN_MAX_PER_HOUR) return false;
+  cache.put(key, String(n + 1), 3700);
+  return true;
+}
+
+// Returns { ok: true/false, message: "..." }
 function saveOptInRecord(ss, name, phone, ip, consentText) {
+  // Only real phone numbers are accepted from the public form (no emails / free text)
+  var cleanPhone = formatToE164(phone);
+  var validPhone = !!cleanPhone && /^\+\d{10,15}$/.test(cleanPhone);
+  if (validPhone && OPTIN_ALLOWED_PREFIX) {
+    validPhone = (cleanPhone.indexOf(OPTIN_ALLOWED_PREFIX) === 0);
+    if (validPhone && OPTIN_ALLOWED_PREFIX === "+1") validPhone = /^\+1[2-9]\d{9}$/.test(cleanPhone);
+  }
+  if (!validPhone) {
+    Logger.log("Opt-in rejected: invalid phone format.");
+    return { ok: false, message: "Invalid phone number" };
+  }
+
   var recipientSheet = ss.getSheetByName("Recipients");
   if (!recipientSheet) {
     recipientSheet = ss.insertSheet("Recipients");
@@ -286,10 +379,28 @@ function saveOptInRecord(ss, name, phone, ip, consentText) {
     recipientSheet.getRange("A1:F1").setFontWeight("bold");
   }
 
-  var formattedPhone = formatToE164(phone) || phone;
-  recipientSheet.appendRow([new Date(), name, formattedPhone, ip, consentText, ""]);
+  // Already on the list - treat as success without adding a duplicate row
+  var rLast = recipientSheet.getLastRow();
+  if (rLast >= 2) {
+    var existing = recipientSheet.getRange(2, 3, rLast - 1, 1).getValues();
+    for (var i = 0; i < existing.length; i++) {
+      if (formatToE164(existing[i][0]) === cleanPhone) {
+        Logger.log("Opt-in skipped (already on list): " + cleanPhone);
+        return { ok: true, message: "Opt-in saved successfully" };
+      }
+    }
+  }
+
+  if (!allowOptInNow()) {
+    Logger.log("Opt-in rejected: hourly sign-up limit reached.");
+    return { ok: false, message: "Too many sign-ups right now. Please try again later." };
+  }
+
+  var safeName = neutralizeCell(name, 80);
+  recipientSheet.appendRow([new Date(), safeName, cleanPhone, neutralizeCell(ip, 64), neutralizeCell(consentText, 1000), ""]);
   SpreadsheetApp.flush();
-  Logger.log("Successfully recorded opt-in for: " + name + " (" + formattedPhone + ")");
+  Logger.log("Successfully recorded opt-in for: " + safeName + " (" + cleanPhone + ")");
+  return { ok: true, message: "Opt-in saved successfully" };
 }
 
 // ==========================================
@@ -302,7 +413,7 @@ function doPost(e) {
     
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var rawContents = (e && e.postData && e.postData.contents) ? e.postData.contents : "";
-    Logger.log("Incoming doPost rawContents: " + rawContents);
+    Logger.log("Incoming doPost rawContents: " + redactSecrets(rawContents));
 
     // ----------------------------------------------------
     // CHECK 0: Incoming Twilio SMS Webhook (From & Body + Secret)
@@ -360,17 +471,26 @@ function doPost(e) {
     }
 
     if (isOptIn) {
-      saveOptInRecord(ss, name, phone, ip, consentText);
+      var optInResult = saveOptInRecord(ss, name, phone, ip, consentText);
+      if (!optInResult.ok) {
+        return ContentService.createTextOutput(JSON.stringify({ "status": "error", "message": optInResult.message }))
+                             .setMimeType(ContentService.MimeType.JSON);
+      }
       return ContentService.createTextOutput(JSON.stringify({ "status": "success", "message": "Opt-in saved successfully" }))
                            .setMimeType(ContentService.MimeType.JSON);
     }
 
     // ----------------------------------------------------
-    // CHECK 2: JSON Payload Validation
+    // CHECK 2: JSON Payload Validation & EMQX Envelope Unwrap
     // ----------------------------------------------------
-    var payloadData = parsedJson;
+    var submittedKey = String(
+      (parsedJson && parsedJson.api_key) ||
+      (e && e.parameter && e.parameter.api_key) ||
+      ""
+    ).trim();
+    var payloadData = (parsedJson && parsedJson.data && typeof parsedJson.data === "object") ? parsedJson.data : parsedJson;
     if (!payloadData) {
-      Logger.log("Invalid or unrecognized data: " + rawContents);
+      Logger.log("Invalid or unrecognized data: " + redactSecrets(rawContents));
       return ContentService.createTextOutput(JSON.stringify({"status": "error", "message": "Invalid JSON or unrecognized form data"}))
                            .setMimeType(ContentService.MimeType.JSON);
     }
@@ -382,12 +502,19 @@ function doPost(e) {
       var techName = String(payloadData.name || "").trim();
       var enteredPin = String(payloadData.pin || "").trim();
 
-      if (!validateRecipientCredentials(techName, enteredPin)) {
+      if (isAckLockedOut()) {
+        return ContentService.createTextOutput(JSON.stringify({ "status": "error", "message": "Too many failed attempts. Try again in 15 minutes." }))
+                             .setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var ackIdentity = resolveAckIdentity(techName, enteredPin);
+      if (!ackIdentity) {
+        recordAckFailure();
         return ContentService.createTextOutput(JSON.stringify({ "status": "error", "message": "Invalid Name or PIN" }))
                              .setMimeType(ContentService.MimeType.JSON);
       }
 
-      var ackMessage = techName + " Acknowledged the Alarm and is investigating";
+      var ackMessage = ackIdentity + " Acknowledged the Alarm and is investigating";
       dispatchSmsToRecipients(ackMessage);
 
       return ContentService.createTextOutput(JSON.stringify({ "status": "success", "message": ackMessage }))
@@ -398,7 +525,6 @@ function doPost(e) {
     // CHECK 4: ESP32 API Key Gatekeeper
     // Blocks all hardware actions & telemetry without valid ESP32_API_KEY
     // ----------------------------------------------------
-    var submittedKey = String(payloadData.api_key || "").trim();
     var validKey = String(ESP32_API_KEY || "").trim();
 
     if (!validKey || submittedKey !== validKey) {
@@ -470,9 +596,9 @@ function doPost(e) {
       payloadData.p1 ? 1 : 0,
       payloadData.p2 ? 1 : 0,
       payloadData.alm ? 1 : 0,
-      payloadData.device || "Lower Pumphouse",
-      payloadData.ip || "",
-      payloadData.version || "",
+      neutralizeCell(payloadData.device || "Lower Pumphouse", 60),
+      neutralizeCell(payloadData.ip || "", 64),
+      neutralizeCell(payloadData.version || "", 32),
       payloadData.ut_hi ? 1 : 0,
       payloadData.ut_lo ? 1 : 0,
       payloadData.lt_hi ? 1 : 0,
@@ -604,6 +730,9 @@ function generateVolumetricYieldReport(ss, startIso, endIso, resolution) {
   if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
     return { error: "Invalid start or end date." };
   }
+  if ((endDate.getTime() - startDate.getTime()) > (YIELD_REPORT_MAX_DAYS * 24 * 60 * 60 * 1000)) {
+    return { error: "Date range too large (max " + YIELD_REPORT_MAX_DAYS + " days)." };
+  }
 
   var tz = Session.getScriptTimeZone();
   var formatPattern = "MM/dd/yyyy HH:00";
@@ -712,9 +841,18 @@ function doGet(e) {
 
   // Handle Secret Control Dashboard Password Check (against SECRET_DASH_PASS Script Property)
   if (e && e.parameter && e.parameter.type === "verify_secret") {
+    var secretCache = CacheService.getScriptCache();
+    var secretFails = parseInt(secretCache.get("secret_fail_count") || "0", 10);
+    if (secretFails >= SECRET_MAX_FAILURES) {
+      return ContentService.createTextOutput(JSON.stringify({ "valid": false, "locked": true }))
+                           .setMimeType(ContentService.MimeType.JSON);
+    }
     var submittedPass = String(e.parameter.pass || "").trim();
     var validPass = String(SECRET_DASH_PASS || "").trim();
     var isValid = (submittedPass.length > 0 && submittedPass === validPass);
+    if (!isValid) {
+      secretCache.put("secret_fail_count", String(secretFails + 1), SECRET_LOCKOUT_SECONDS);
+    }
     return ContentService.createTextOutput(JSON.stringify({ "valid": isValid }))
                          .setMimeType(ContentService.MimeType.JSON);
   }
@@ -731,7 +869,11 @@ function doGet(e) {
       var ip = e.parameter.ip || "Unknown";
       var consentText = e.parameter.consent_text || "";
       
-      saveOptInRecord(ss, name, phone, ip, consentText);
+      var optInResultGet = saveOptInRecord(ss, name, phone, ip, consentText);
+      if (!optInResultGet.ok) {
+        return ContentService.createTextOutput(JSON.stringify({ "status": "error", "message": optInResultGet.message }))
+                             .setMimeType(ContentService.MimeType.JSON);
+      }
       return ContentService.createTextOutput(JSON.stringify({ "status": "success", "message": "Opt-in saved successfully" }))
                            .setMimeType(ContentService.MimeType.JSON);
     } catch(err) {
@@ -1098,4 +1240,46 @@ function archivePreviousMonthSheet() {
   } finally {
     mLock.releaseLock();
   }
+}
+
+// ==========================================
+// 7. SECURITY SETUP HELPERS (run manually from the Apps Script editor)
+// ==========================================
+
+// Run ONCE after reviewing the Recipients sheet. Adds an "Ack Approved" column (G) and marks every
+// CURRENT recipient "Y". From then on, only rows marked Y (or YES / TRUE) can acknowledge alarms with
+// Name + PIN. New people who sign up through the public form still receive alerts, but cannot
+// acknowledge alarms until you type Y in column G for their row. The master PIN always works.
+function setupAckApprovals() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName("Recipients");
+  if (!sh) { Logger.log("Recipients sheet not found."); return; }
+  if (sh.getMaxColumns() < 7) { sh.insertColumnsAfter(sh.getMaxColumns(), 7 - sh.getMaxColumns()); }
+
+  sh.getRange(1, 7).setValue(ACK_APPROVAL_HEADER).setFontWeight("bold");
+  var last = sh.getLastRow();
+  var marked = 0;
+  if (last >= 2) {
+    var rng = sh.getRange(2, 7, last - 1, 1);
+    var vals = rng.getValues();
+    for (var i = 0; i < vals.length; i++) {
+      if (!String(vals[i][0]).trim()) { vals[i][0] = "Y"; marked++; }
+    }
+    rng.setValues(vals);
+  }
+  SpreadsheetApp.flush();
+  Logger.log("Ack approvals enabled. Marked " + marked + " existing recipient(s) as approved.");
+}
+
+// Run any time to confirm the security Script Properties are in place (logs yes/no only, never values)
+function securityCheck() {
+  var props = PropertiesService.getScriptProperties();
+  ["ESP32_API_KEY", "TWILIO_WEBHOOK_SECRET", "ALARM_ACK_PIN", "SECRET_DASH_PASS",
+   "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"].forEach(function(k) {
+    Logger.log(k + ": " + (props.getProperty(k) ? "SET" : "MISSING"));
+  });
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName("Recipients");
+  var enforced = !!(sh && sh.getMaxColumns() >= 7 && String(sh.getRange(1, 7).getValue()).trim() === ACK_APPROVAL_HEADER);
+  Logger.log("Ack approvals enforced (setupAckApprovals run): " + (enforced ? "YES" : "NO"));
 }
