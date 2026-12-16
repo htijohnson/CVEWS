@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVEWS Terminal Logs & Telemetry Archive</title>
+    <script>
+        // Prevent direct URL access without unlocking from index.html
+        if (sessionStorage.getItem("cvews_logs_auth") !== "1") {
+            window.location.replace("index.html");
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #1a1e24; color: #e2e8f0; padding: 20px; min-height: 100vh; }
+        .dashboard-container { max-width: 1200px; margin: 0 auto; }
+
+        header { text-align: center; margin-bottom: 24px; padding-bottom: 15px; border-bottom: 2px solid #2d3748; }
+        header h1 { font-size: 24px; letter-spacing: 1px; color: #edf2f7; }
+        .header-sub { font-size: 13px; color: #a0aec0; margin-top: 6px; }
+        .header-links { margin-top: 10px; font-size: 13px; display: flex; justify-content: center; gap: 18px; }
+        .header-links a { color: #63b3ed; text-decoration: underline; font-weight: 600; cursor: pointer; }
+        .header-links a:hover { color: #90cdf4; }
+
+        .status-banner {
+            width: 100%; max-width: 720px; margin: 0 auto 24px auto; padding: 14px 18px;
+            border-radius: 8px; text-align: center; font-weight: bold; font-size: 14px;
+            letter-spacing: 1px; background-color: #2d3748; border: 2px solid #4a5568; color: #e2e8f0;
+        }
+        .status-ok { background-color: #1c4532; border-color: #38a169; color: #f0fff4; }
+        .status-err { background-color: #742a2a; border-color: #e53e3e; color: #fff5f5; }
+
+        .controls-bar {
+            display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center;
+            background: #232934; border: 1px solid #2d3748; border-radius: 8px; padding: 14px; margin-bottom: 28px;
+        }
+        .controls-bar select, .controls-bar input {
+            background: #1a1e24; color: #e2e8f0; border: 1px solid #4a5568; border-radius: 4px;
+            padding: 8px 10px; font-size: 13px;
+        }
+        .btn-action {
+            background: #3182ce; color: #fff; border: none; border-radius: 4px;
+            padding: 8px 16px; font-size: 13px; font-weight: bold; cursor: pointer;
+        }
+        .btn-action:hover { background: #2b6cb0; }
+
+        .section-title { font-size: 18px; color: #a0aec0; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-left: 4px solid #4299e1; padding-left: 10px; }
+
+        .lcd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .lcd-card { background-color: #0f1115; border: 3px solid #2d3748; border-radius: 6px; padding: 15px; box-shadow: inset 0 0 10px rgba(0,0,0,0.8); }
+        .lcd-label { font-size: 13px; color: #a0aec0; margin-bottom: 6px; }
+        .lcd-display { background-color: #101a14; border: 2px solid #050806; border-radius: 4px; padding: 10px; text-align: right; box-shadow: inset 0 2px 5px rgba(0,0,0,0.5); }
+        .lcd-value { font-family: 'Orbitron', monospace; font-size: 24px; color: #39ff14; text-shadow: 0 0 6px rgba(57, 255, 20, 0.6); letter-spacing: 1px; }
+        .lcd-value.alarm { color: #fc8181; text-shadow: 0 0 6px rgba(229, 62, 62, 0.6); }
+        .lcd-unit { font-size: 11px; color: #4a5d4e; text-transform: uppercase; font-weight: bold; margin-top: 4px; }
+
+        .analytics-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 32px; }
+        .panel-card { background-color: #232934; border: 1px solid #2d3748; border-radius: 8px; padding: 18px; }
+        .chart-wrap { position: relative; height: 290px; }
+
+        .alarm-feed { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+        .alarm-item { background: #1a1e24; border: 1px solid #2d3748; border-radius: 6px; padding: 10px 12px; font-size: 12px; }
+        .alarm-item-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+        .pill { padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase; }
+        .pill-on { background: #742a2a; border: 1px solid #e53e3e; color: #fff5f5; }
+        .pill-off { background: #1c4532; border: 1px solid #38a169; color: #f0fff4; }
+
+        .report-table-wrap { max-height: 480px; overflow-y: auto; overflow-x: auto; border: 1px solid #2d3748; border-radius: 6px; background: #1a1e24; }
+        .report-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .report-table th { background: #2d3748; color: #cbd5e0; text-align: left; padding: 9px 12px; position: sticky; top: 0; font-size: 11px; text-transform: uppercase; }
+        .report-table td { padding: 7px 12px; border-bottom: 1px solid #2d3748; font-family: monospace; color: #e2e8f0; white-space: nowrap; }
+        .report-table tr:nth-child(even) { background: #1f242c; }
+        .report-table tr.row-alarm { background: rgba(116, 42, 42, 0.35); }
+        .report-table tr.row-total { background: rgba(49, 130, 206, 0.16); font-weight: bold; }
+
+        .footer-version { margin-top: 40px; padding: 18px 0 8px 0; border-top: 1px solid #2d3748; text-align: center; font-size: 13px; color: #a0aec0; }
+
+        @media (max-width: 900px) {
+            .analytics-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 768px) {
+            body { padding: 10px; }
+            header h1 { font-size: 16px; }
+            .lcd-grid { grid-template-columns: 1fr; gap: 10px; }
+            .lcd-value { font-size: 18px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="dashboard-container">
+    <header>
+        <h1>CVEWS TERMINAL LOGS &amp; TELEMETRY ARCHIVE</h1>
+        <div id="fileSummary" class="header-sub">Awaiting Drive CSV aggregation...</div>
+        <div class="header-links">
+            <a href="index.html">&laquo; Back to Control Room</a>
+            <a onclick="lockAndExit()">Lock &amp; Sign Out</a>
+        </div>
+    </header>
+
+    <div id="statusBanner" class="status-banner">CONNECTING TO GOOGLE DRIVE LOG REPOSITORY...</div>
+
+    <div class="controls-bar">
+        <select id="equipmentFilter">
+            <option value="ALL">All Equipment</option>
+        </select>
+        <select id="typeFilter">
+            <option value="ALL">All Record Types</option>
+            <option value="PumpRun">PumpRun</option>
+            <option value="SystemEvent">SystemEvent (Alarms)</option>
+            <option value="DailyTotal">DailyTotal</option>
+        </select>
+        <input type="text" id="searchInput" placeholder="Search date, details, equipment...">
+        <button class="btn-action" onclick="loadData()">Refresh Logs</button>
+    </div>
+
+    <div class="section-title">Historical Summary (Digital LCD Readouts)</div>
+    <div class="lcd-grid">
+        <div class="lcd-card">
+            <div class="lcd-label">Total Pump Runs</div>
+            <div class="lcd-display">
+                <div id="kpiRuns" class="lcd-value">0</div>
+                <div class="lcd-unit">Cycles</div>
+            </div>
+        </div>
+        <div class="lcd-card">
+            <div class="lcd-label">Total Runtime</div>
+            <div class="lcd-display">
+                <div id="kpiRuntime" class="lcd-value">0h 0m</div>
+                <div class="lcd-unit">Cumulative</div>
+            </div>
+        </div>
+        <div class="lcd-card">
+            <div class="lcd-label">System Alarms (A-ON)</div>
+            <div class="lcd-display">
+                <div id="kpiAlarms" class="lcd-value alarm">0</div>
+                <div class="lcd-unit">Trips Recorded</div>
+            </div>
+        </div>
+        <div class="lcd-card">
+            <div class="lcd-label">Active Date Span</div>
+            <div class="lcd-display">
+                <div id="kpiDates" class="lcd-value" style="font-size: 16px;">--</div>
+                <div class="lcd-unit">Log Window</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="analytics-grid">
+        <div class="panel-card">
+            <div class="section-title" style="font-size: 14px; margin-bottom: 12px;">Daily Pump Runtime (Minutes)</div>
+            <div class="chart-wrap">
+                <canvas id="runtimeChart"></canvas>
+            </div>
+        </div>
+        <div class="panel-card">
+            <div class="section-title" style="font-size: 14px; margin-bottom: 12px;">System Events &amp; Alarms</div>
+            <div id="alarmList" class="alarm-feed">
+                <div style="color:#718096; font-size:12px;">Loading events...</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section-title">Deduplicated Event Log (<span id="rowCount">0</span> records)</div>
+    <div class="report-table-wrap">
+        <table class="report-table">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Day</th>
+                    <th>Type</th>
+                    <th>Equipment</th>
+                    <th>Start</th>
+                    <th>End</th>
+                    <th>Duration</th>
+                    <th>Details</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+
+    <div class="footer-version">
+        CVEWS Telemetry Log Archive &bull; Deduplicated from Google Drive Folder
+    </div>
+</div>
+
+<script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzDF9IXLlpCgun8C61DPQ-dFXsTpCiTHT-8-Q9bfrHItlvWjXXdV8EQ60Amw2YK8VNK8Q/exec";
+    let allRecords = [];
+    let chartInstance = null;
+
+    document.addEventListener("DOMContentLoaded", loadData);
+    document.getElementById("equipmentFilter").addEventListener("change", renderDashboard);
+    document.getElementById("typeFilter").addEventListener("change", renderDashboard);
+    document.getElementById("searchInput").addEventListener("input", renderDashboard);
+
+    function lockAndExit() {
+        sessionStorage.removeItem("cvews_logs_auth");
+        window.location.href = "index.html";
+    }
+
+    async function loadData() {
+        const banner = document.getElementById("statusBanner");
+        banner.className = "status-banner";
+        banner.innerText = "FETCHING & DEDUPLICATING DRIVE CSV FILES...";
+
+        if (typeof google !== "undefined" && google.script && google.script.run) {
+            google.script.run
+                .withSuccessHandler(onDataLoaded)
+                .withFailureHandler(err => showError(err.message))
+                .getDashboardData();
+        } else {
+            try {
+                const response = await fetch(`${WEB_APP_URL}?action=getData`);
+                if (!response.ok) throw new Error(`HTTP ${response.status} — Ensure Web App access is set to "Anyone"`);
+                const payload = await response.json();
+                onDataLoaded(payload);
+            } catch (err) {
+                showError(err.message);
+            }
+        }
+    }
+
+    function showError(msg) {
+        const banner = document.getElementById("statusBanner");
+        banner.className = "status-banner status-err";
+        banner.innerText = "ERROR LOADING LOGS: " + msg;
+    }
+
+    function onDataLoaded(payload) {
+        allRecords = payload.records || [];
+        const files = payload.files || [];
+
+        const banner = document.getElementById("statusBanner");
+        banner.className = "status-banner status-ok";
+        banner.innerText = `LOADED ${allRecords.length.toLocaleString()} UNIQUE RECORDS FROM ${files.length} CSV FILE(S)`;
+
+        document.getElementById("fileSummary").innerText =
+            files.length ? "Sources: " + files.map(f => f.name).join(", ") : "No CSV files found in folder.";
+
+        const equipSelect = document.getElementById("equipmentFilter");
+        const prevVal = equipSelect.value;
+        const equipments = [...new Set(allRecords.map(r => r.equipment))].sort();
+        equipSelect.innerHTML = '<option value="ALL">All Equipment</option>';
+        equipments.forEach(eq => {
+            const opt = document.createElement("option");
+            opt.value = eq;
+            opt.textContent = eq;
+            equipSelect.appendChild(opt);
+        });
+        if (equipments.includes(prevVal)) equipSelect.value = prevVal;
+
+        renderDashboard();
+    }
+
+    function renderDashboard() {
+        const eqFilter = document.getElementById("equipmentFilter").value;
+        const typeFilter = document.getElementById("typeFilter").value;
+        const query = document.getElementById("searchInput").value.toLowerCase();
+
+        const filtered = allRecords.filter(r => {
+            if (eqFilter !== "ALL" && r.equipment !== eqFilter) return false;
+            if (typeFilter !== "ALL" && r.recordType !== typeFilter) return false;
+            if (query) {
+                const hay = `${r.date} ${r.dayOfWeek} ${r.equipment} ${r.details} ${r.recordType}`.toLowerCase();
+                if (!hay.includes(query)) return false;
+            }
+            return true;
+        });
+
+        const pumpRuns = filtered.filter(r => r.recordType === "PumpRun");
+        const totalSec = pumpRuns.reduce((sum, r) => sum + (Number(r.durationSec) || 0), 0);
+        const hrs = Math.floor(totalSec / 3600);
+        const mins = Math.round((totalSec % 3600) / 60);
+        const alarms = filtered.filter(r => r.recordType === "SystemEvent" && r.equipment === "A-ON");
+        const dates = [...new Set(filtered.map(r => r.date))].sort();
+
+        document.getElementById("kpiRuns").innerText = pumpRuns.length.toLocaleString();
+        document.getElementById("kpiRuntime").innerText = `${hrs}h ${mins}m`;
+        document.getElementById("kpiAlarms").innerText = alarms.length;
+        document.getElementById("kpiDates").innerText = dates.length ? `${dates[0]} → ${dates[dates.length - 1]}` : "--";
+
+        renderChart(pumpRuns);
+        renderAlarms(allRecords.filter(r => r.recordType === "SystemEvent"));
+        renderTable(filtered);
+    }
+
+    function renderChart(pumpRuns) {
+        const dateLabels = [...new Set(pumpRuns.map(r => r.date))].sort();
+        const equipments = [...new Set(pumpRuns.map(r => r.equipment))].sort();
+        const colors = ["#4299e1", "#48bb78", "#dd6b20", "#d69e2e", "#9f7aea"];
+
+        const datasets = equipments.map((eq, idx) => ({
+            label: eq,
+            data: dateLabels.map(date => {
+                const sec = pumpRuns
+                    .filter(r => r.date === date && r.equipment === eq)
+                    .reduce((sum, r) => sum + (Number(r.durationSec) || 0), 0);
+                return +(sec / 60).toFixed(1);
+            }),
+            backgroundColor: colors[idx % colors.length],
+            borderRadius: 3
+        }));
+
+        const ctx = document.getElementById("runtimeChart").getContext("2d");
+        if (chartInstance) chartInstance.destroy();
+        chartInstance = new Chart(ctx, {
+            type: "bar",
+            data: { labels: dateLabels, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: "#cbd5e0" } }
+                },
+                scales: {
+                    x: { stacked: true, ticks: { color: "#a0aec0" }, grid: { color: "#2d3748" } },
+                    y: { stacked: true, ticks: { color: "#a0aec0" }, grid: { color: "#2d3748" }, title: { display: true, text: "Minutes", color: "#a0aec0" } }
+                }
+            }
+        });
+    }
+
+    function renderAlarms(events) {
+        const container = document.getElementById("alarmList");
+        if (!events.length) {
+            container.innerHTML = '<div style="color:#718096; font-size:12px;">No system events recorded.</div>';
+            return;
+        }
+        container.innerHTML = events.slice().reverse().map(ev => {
+            const isOn = ev.equipment === "A-ON";
+            return `
+                <div class="alarm-item">
+                    <div class="alarm-item-head">
+                        <span class="pill ${isOn ? 'pill-on' : 'pill-off'}">${ev.equipment}</span>
+                        <span style="color:#94a3b8; font-family:monospace;">${ev.date} ${ev.startTime}</span>
+                    </div>
+                    <div style="color:#e2e8f0;">${ev.details || "Status change"}</div>
+                </div>
+            `;
+        }).join("");
+    }
+
+    function renderTable(rows) {
+        document.getElementById("rowCount").innerText = rows.length.toLocaleString();
+        const tbody = document.getElementById("tableBody");
+        const displayRows = rows.slice().reverse().slice(0, 500);
+
+        tbody.innerHTML = displayRows.map(r => {
+            let cls = "";
+            if (r.equipment === "A-ON") cls = "row-alarm";
+            else if (r.recordType === "DailyTotal") cls = "row-total";
+
+            return `
+                <tr class="${cls}">
+                    <td>${r.date}</td>
+                    <td style="color:#a0aec0;">${r.dayOfWeek}</td>
+                    <td>${r.recordType}</td>
+                    <td style="font-weight:bold;">${r.equipment}</td>
+                    <td style="color:#a0aec0;">${r.startTime}</td>
+                    <td style="color:#a0aec0;">${r.endTime}</td>
+                    <td>${r.durationHMS}</td>
+                    <td>${r.details}</td>
+                </tr>
+            `;
+        }).join("");
+    }
+</script>
+</body>
+</html>

@@ -21,7 +21,7 @@
         .alarm-normal { background-color: #1c4532; border: 2px solid #38a169; color: #f0fff4; cursor: default; }
         
         .local-link-box { margin-top: 10px; font-size: 14px; color: #a0aec0; text-align: center; }
-        .local-link-box a { color: #63b3ed; text-decoration: underline; font-weight: bold; }
+        .local-link-box a { color: #63b3ed; text-decoration: underline; font-weight: bold; cursor: pointer; }
         .local-link-box a:hover { color: #90cdf4; }
 
         .section-title { font-size: 18px; color: #a0aec0; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-left: 4px solid #4299e1; padding-left: 10px; }
@@ -116,7 +116,6 @@
             .alarm-banner { padding: 9px 10px; font-size: 12px; letter-spacing: 0.8px; border-radius: 4px; border-width: 1px; }
             .local-link-box { margin-top: 6px; font-size: 11px; }
 
-            /* Explorer Column-Header Bar Style for Section Titles */
             .section-title {
                 font-size: 11px;
                 margin-bottom: 0;
@@ -128,7 +127,6 @@
                 letter-spacing: 0.6px;
             }
 
-            /* 1. Process Instrumentation -> Compact Explorer Detail Rows */
             .sensor-grid {
                 display: flex;
                 flex-direction: column;
@@ -156,7 +154,6 @@
             .sensor-card:nth-child(even) { background-color: #1e242e; }
             .sensor-card:last-child { border-bottom: none; }
 
-            /* Hide semi-circular gauges on mobile */
             .gauge-wrapper { display: none; }
 
             .sensor-label {
@@ -177,14 +174,8 @@
                 margin-bottom: 2px;
                 gap: 6px;
             }
-            .tank-alarm-pill {
-                padding: 1px 6px;
-                font-size: 9px;
-            }
-            .tank-alarm-pill .pill-dot {
-                width: 6px;
-                height: 6px;
-            }
+            .tank-alarm-pill { padding: 1px 6px; font-size: 9px; }
+            .tank-alarm-pill .pill-dot { width: 6px; height: 6px; }
             .unmonitored-banner {
                 grid-area: meta;
                 display: inline-block;
@@ -197,7 +188,6 @@
                 color: #cbd5e0;
                 letter-spacing: 0.3px;
             }
-            /* Keep 24H Low/High visible cleanly on the meta line */
             .gauge-extremes {
                 grid-area: meta;
                 border-top: none;
@@ -209,9 +199,7 @@
             }
             #cardSmall .unmonitored-banner,
             #cardLarge .unmonitored-banner,
-            #cardCl2 .unmonitored-banner {
-                display: none;
-            }
+            #cardCl2 .unmonitored-banner { display: none; }
             #cardSmall .sensor-label::after,
             #cardLarge .sensor-label::after,
             #cardCl2 .sensor-label::after {
@@ -230,11 +218,9 @@
             }
             .sensor-value.gauge-value span { font-size: 11px !important; }
 
-            /* Preserve warning highlights as crisp left accent bars */
             .warning-low-2_3 { border-left: 3px solid #d69e2e !important; box-shadow: none; }
             .warning-critical-1_3 { border-left: 3px solid #e53e3e !important; box-shadow: none; }
 
-            /* 2. Total Volumetric Yield -> Compact Explorer Detail Rows */
             .lcd-grid {
                 display: flex;
                 flex-direction: column;
@@ -259,12 +245,7 @@
             .lcd-card:nth-child(even) { background-color: #12161c; }
             .lcd-card:last-child { border-bottom: none; }
 
-            .lcd-card .sensor-label {
-                font-size: 12px;
-                color: #cbd5e0;
-                margin: 0;
-                font-weight: 500;
-            }
+            .lcd-card .sensor-label { font-size: 12px; color: #cbd5e0; margin: 0; font-weight: 500; }
             .lcd-display {
                 display: flex;
                 align-items: baseline;
@@ -281,7 +262,6 @@
             .yield-report-link-box { margin-bottom: 16px; }
             .yield-report-link-box a { font-size: 11px; }
 
-            /* 3. Relay Monitoring Interfaces -> Explorer File-List Rows */
             .indicator-grid {
                 display: flex;
                 flex-direction: column;
@@ -347,6 +327,9 @@
         <div id="alarmBanner" class="alarm-banner">CONNECTING TO PRIVATE CLUSTER...</div>
         <div class="local-link-box">
             Local Node Web Interface: <a id="localIpLink" href="#" target="_blank">Awaiting Node IP...</a>
+        </div>
+        <div class="local-link-box" style="margin-top: 6px;">
+            <a href="javascript:void(0)" onclick="openLogsAuthModal()">Access Terminal Logs</a>
         </div>
     </div>
 
@@ -576,6 +559,23 @@
     </div>
 </div>
 
+<!-- Modal Prompt for Terminal Logs Password Protection -->
+<div id="logsAuthModal" style="display:none; position:fixed; z-index:9999; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.75); justify-content:center; align-items:center;">
+    <div style="background:#232934; border:2px solid #4299e1; border-radius:8px; padding:25px; width:90%; max-width:380px; box-shadow:0 0 20px rgba(0,0,0,0.8);">
+        <h3 style="color:#63b3ed; margin-bottom:12px; text-align:center; letter-spacing:1px;">TERMINAL LOGS ACCESS</h3>
+        <p style="font-size:13px; color:#cbd5e0; margin-bottom:15px; text-align:center;">Enter the operator password to view <code>terminlogs.html</code></p>
+        <div style="margin-bottom:12px;">
+            <label style="display:block; font-size:12px; color:#a0aec0; margin-bottom:4px;">Password:</label>
+            <input id="logsPassInput" type="password" placeholder="Enter password" onkeydown="if(event.key==='Enter') submitLogsAuth()" style="width:100%; padding:8px; border-radius:4px; border:1px solid #4a5568; background:#1a1e24; color:#fff;" />
+        </div>
+        <div id="logsAuthError" style="display:none; font-size:12px; color:#fc8181; margin-bottom:12px; text-align:center;"></div>
+        <div style="display:flex; justify-content:space-between;">
+            <button onclick="closeLogsAuthModal()" style="padding:8px 16px; background:#4a5568; color:#fff; border:none; border-radius:4px; cursor:pointer;">Cancel</button>
+            <button id="btnLogsAuthSubmit" onclick="submitLogsAuth()" style="padding:8px 16px; background:#3182ce; color:#fff; font-weight:bold; border:none; border-radius:4px; cursor:pointer;">Unlock</button>
+        </div>
+    </div>
+</div>
+
 <script>
     // EMQX Cloud Serverless WebSocket Configuration (Alarm Status & Ack Only)
     const MQTT_HOST = "w41a38d3.ala.us-east-1.emqxsl.com"; 
@@ -593,6 +593,9 @@
     
     // Google Apps Script Endpoint (All Gauges, Relays, Totals, Extremes, IP, and Version)
     const GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxWMsd8UO4LEE8JvAzZ1AZWaecI9gysj5bRAwoCh6ibXwu3JkRGuYlfGdjA2CANBkU/exec";
+
+    // Terminal Logs Apps Script Endpoint (CSV aggregation + cvews_pass verification)
+    const LOGS_AUTH_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzDF9IXLlpCgun8C61DPQ-dFXsTpCiTHT-8-Q9bfrHItlvWjXXdV8EQ60Amw2YK8VNK8Q/exec";
 
     let isAlarmActive = false;
     let isAlarmAckedLocally = false;
@@ -745,6 +748,55 @@
         closeAckModal();
     }
 
+    // Terminal Logs Password Verification (Checks Script Property: cvews_pass)
+    function openLogsAuthModal() {
+        document.getElementById("logsAuthError").style.display = "none";
+        document.getElementById("logsPassInput").value = "";
+        document.getElementById("logsAuthModal").style.display = "flex";
+        document.getElementById("logsPassInput").focus();
+    }
+
+    function closeLogsAuthModal() {
+        document.getElementById("logsAuthModal").style.display = "none";
+        document.getElementById("logsPassInput").value = "";
+    }
+
+    async function submitLogsAuth() {
+        const pass = document.getElementById("logsPassInput").value;
+        const errorEl = document.getElementById("logsAuthError");
+        const btn = document.getElementById("btnLogsAuthSubmit");
+
+        if (!pass) {
+            errorEl.innerText = "Please enter a password.";
+            errorEl.style.display = "block";
+            return;
+        }
+
+        btn.disabled = true;
+        btn.innerText = "Checking...";
+        errorEl.style.display = "none";
+
+        try {
+            const url = `${LOGS_AUTH_SCRIPT_URL}?action=verify_pass&pass=${encodeURIComponent(pass)}`;
+            const response = await fetch(url);
+            const result = await response.json();
+
+            if (result.valid) {
+                sessionStorage.setItem("cvews_logs_auth", "1");
+                window.location.href = "terminlogs.html";
+            } else {
+                errorEl.innerText = "Incorrect password. Access denied.";
+                errorEl.style.display = "block";
+            }
+        } catch (err) {
+            errorEl.innerText = "Verification request failed. Try again.";
+            errorEl.style.display = "block";
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "Unlock";
+        }
+    }
+
     // Volumetric Yield Report Modal Logic
     function toLocalDatetimeInputString(dateObj) {
         const pad = (n) => String(n).padStart(2, "0");
@@ -875,7 +927,6 @@
 
             if (data.error) return;
 
-            // Node Metadata (Fetched from Sheet1 columns M, N, O)
             if (data.device) {
                 document.getElementById("nodeTitle").innerText = data.device;
             }
@@ -888,7 +939,6 @@
                 ipLink.innerText = "http://" + data.ip + "/";
             }
 
-            // 4,000 Gallon Reservoir (Lower Tank) Gauge & Hi/Low Switch Alarms
             const ltHiTripped = (data.lt_hi === 1 || data.lt_hi === "1" || data.lt_hi === true);
             const ltLoTripped = (data.lt_lo === 1 || data.lt_lo === "1" || data.lt_lo === true);
             toggleTankAlarmPill("pillLtHi", ltHiTripped, "High");
@@ -913,7 +963,6 @@
                 }
             }
 
-            // 70,000 Gallon Reservoir (Upper Tank) Gauge & Hi/Low Switch Alarms
             const utHiTripped = (data.ut_hi === 1 || data.ut_hi === "1" || data.ut_hi === true);
             const utLoTripped = (data.ut_lo === 1 || data.ut_lo === "1" || data.ut_lo === true);
             toggleTankAlarmPill("pillUtHi", utHiTripped, "High");
@@ -938,12 +987,10 @@
                 }
             }
 
-            // Flow Gauge
             if (data.flow !== undefined) {
                 updateFlowGauge(parseFloat(data.flow) || 0.0);
             }
 
-            // Chlorine Gauge
             if (data.cl2 !== undefined) {
                 const cl2Val = Number(data.cl2) || 0;
                 const maxCl2 = 2.0; 
@@ -967,7 +1014,6 @@
                 }
             }
 
-            // Live Well & Booster States (Note: Alarm light #badgeAlm remains controlled by MQTT)
             toggleBadge("badgeW1", data.w1, "active-green", "Running", "Not Running");
             toggleBadge("badgeW3", data.w3, "active-green", "Running", "Not Running");
             toggleBadge("badgeW4", data.w4, "active-green", "Running", "Not Running");
@@ -975,7 +1021,6 @@
             toggleBadge("badgeP1", data.p1, "active-blue", "Active", "Idle");
             toggleBadge("badgeP2", data.p2, "active-blue", "Active", "Idle");
 
-            // 24H Runtimes, Extremes, and 30D Alarm Count
             if (data.w1_24h !== undefined) {
                 document.getElementById("runW1").innerText = data.w1_24h;
                 document.getElementById("runW3").innerText = data.w3_24h;
@@ -999,7 +1044,6 @@
                     document.getElementById("cl2Max").innerText = Number(data.cl2_max).toFixed(2);
                 }
 
-                // Volumetric Yield LCDs
                 if (data.pumped_1h !== undefined) {
                     document.getElementById("lcd1h").innerText = Number(data.pumped_1h).toLocaleString();
                     document.getElementById("lcd6h").innerText = Number(data.pumped_6h).toLocaleString();
