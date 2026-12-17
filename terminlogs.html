@@ -11,6 +11,7 @@
         }
     </script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
 
@@ -26,12 +27,18 @@
         .header-links a:hover { color: #90cdf4; }
 
         .status-banner {
-            width: 100%; max-width: 720px; margin: 0 auto 24px auto; padding: 14px 18px;
+            width: 100%; max-width: 720px; margin: 0 auto 12px auto; padding: 14px 18px;
             border-radius: 8px; text-align: center; font-weight: bold; font-size: 14px;
             letter-spacing: 1px; background-color: #2d3748; border: 2px solid #4a5568; color: #e2e8f0;
         }
         .status-ok { background-color: #1c4532; border-color: #38a169; color: #f0fff4; }
         .status-err { background-color: #742a2a; border-color: #e53e3e; color: #fff5f5; }
+
+        .upload-banner {
+            width: 100%; max-width: 720px; margin: 0 auto 24px auto; padding: 10px 16px;
+            border-radius: 8px; text-align: center; font-size: 13px; font-weight: 600;
+            letter-spacing: 0.5px; background-color: #1f2733; border: 1px solid #3b4b61; color: #90cdf4;
+        }
 
         .controls-bar {
             display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center;
@@ -46,6 +53,7 @@
             padding: 8px 16px; font-size: 13px; font-weight: bold; cursor: pointer;
         }
         .btn-action:hover { background: #2b6cb0; }
+        .btn-action:disabled { cursor: not-allowed; opacity: 0.6; }
 
         .section-title { font-size: 18px; color: #a0aec0; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-left: 4px solid #4299e1; padding-left: 10px; }
 
@@ -102,6 +110,7 @@
     </header>
 
     <div id="statusBanner" class="status-banner">CONNECTING TO GOOGLE DRIVE LOG REPOSITORY...</div>
+    <div id="lastUploadBanner" class="upload-banner">MOST RECENT FILE UPLOADED: Checking Google Drive...</div>
 
     <div class="controls-bar">
         <select id="equipmentFilter">
@@ -115,6 +124,7 @@
         </select>
         <input type="text" id="searchInput" placeholder="Search date, details, equipment...">
         <button class="btn-action" onclick="loadData()">Refresh Logs</button>
+        <button id="dialBtn" class="btn-action" style="background:#38a169;" onclick="requestDialup()">Request Dial-Up</button>
     </div>
 
     <div class="section-title">Historical Summary (Digital LCD Readouts)</div>
@@ -192,6 +202,9 @@
     const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzDF9IXLlpCgun8C61DPQ-dFXsTpCiTHT-8-Q9bfrHItlvWjXXdV8EQ60Amw2YK8VNK8Q/exec";
     let allRecords = [];
     let chartInstance = null;
+    let mqttClient = null;
+    let cooldownTimerId = null;
+    let cooldownEndsAt = 0;
 
     document.addEventListener("DOMContentLoaded", loadData);
     document.getElementById("equipmentFilter").addEventListener("change", renderDashboard);
@@ -201,6 +214,54 @@
     function lockAndExit() {
         sessionStorage.removeItem("cvews_logs_auth");
         window.location.href = "index.html";
+    }
+
+    function startCooldownCountdown(remainingMs) {
+        if (cooldownTimerId) {
+            clearInterval(cooldownTimerId);
+            cooldownTimerId = null;
+        }
+        const btn = document.getElementById("dialBtn");
+        if (!remainingMs || remainingMs <= 0) {
+            cooldownEndsAt = 0;
+            btn.disabled = false;
+            btn.innerText = "Request Dial-Up";
+            return;
+        }
+
+        cooldownEndsAt = Date.now() + remainingMs;
+        btn.disabled = true;
+
+        const updateBtn = () => {
+            const left = Math.max(0, cooldownEndsAt - Date.now());
+            if (left <= 0) {
+                clearInterval(cooldownTimerId);
+                cooldownTimerId = null;
+                btn.disabled = false;
+                btn.innerText = "Request Dial-Up";
+                return;
+            }
+            const mins = Math.floor(left / 60000);
+            const secs = Math.floor((left % 60000) / 1000);
+            btn.innerText = `Cooldown ${mins}:${String(secs).padStart(2, "0")}`;
+        };
+
+        updateBtn();
+        cooldownTimerId = setInterval(updateBtn, 1000);
+    }
+
+    function formatUploadTimestamp(isoString) {
+        const dt = new Date(isoString);
+        if (isNaN(dt.getTime())) return isoString;
+        return dt.toLocaleString(undefined, {
+            weekday: "short",
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            second: "2-digit"
+        });
     }
 
     async function loadData() {
@@ -238,6 +299,23 @@
         const banner = document.getElementById("statusBanner");
         banner.className = "status-banner status-ok";
         banner.innerText = `LOADED ${allRecords.length.toLocaleString()} UNIQUE RECORDS FROM ${files.length} CSV FILE(S)`;
+
+        // Update "Most Recent File Uploaded" status bar
+        const uploadBanner = document.getElementById("lastUploadBanner");
+        const recent = payload.mostRecentFile || (files.length
+            ? files.reduce((latest, cur) => new Date(cur.lastUpdated) > new Date(latest.lastUpdated) ? cur : latest)
+            : null);
+
+        if (recent) {
+            uploadBanner.innerText = `MOST RECENT FILE UPLOADED: ${recent.name} — ${formatUploadTimestamp(recent.lastUpdated)}`;
+        } else {
+            uploadBanner.innerText = "MOST RECENT FILE UPLOADED: No CSV files found in Drive folder.";
+        }
+
+        // Sync global 10-minute cooldown button state
+        if (typeof payload.remainingCooldownMs === "number") {
+            startCooldownCountdown(payload.remainingCooldownMs);
+        }
 
         document.getElementById("fileSummary").innerText =
             files.length ? "Sources: " + files.map(f => f.name).join(", ") : "No CSV files found in folder.";
@@ -368,6 +446,103 @@
                 </tr>
             `;
         }).join("");
+    }
+
+    async function requestDialup() {
+        const btn = document.getElementById("dialBtn");
+        const banner = document.getElementById("statusBanner");
+
+        if (Date.now() < cooldownEndsAt) {
+            return;
+        }
+
+        btn.disabled = true;
+        banner.className = "status-banner";
+        banner.innerText = "CHECKING GLOBAL COOLDOWN & CONNECTING TO MQTT...";
+
+        try {
+            const resp = await fetch(`${WEB_APP_URL}?action=getMqttCreds`);
+            if (!resp.ok) throw new Error("Failed to reach Apps Script");
+            const creds = await resp.json();
+
+            if (creds.ok === false && creds.reason === "cooldown") {
+                const mins = Math.ceil(creds.remainingMs / 60000);
+                banner.className = "status-banner status-err";
+                banner.innerText = `GLOBAL COOLDOWN ACTIVE — PLEASE WAIT ~${mins} MIN BEFORE DIALING AGAIN.`;
+                startCooldownCountdown(creds.remainingMs);
+                return;
+            }
+
+            // Start the 10-minute global cooldown countdown immediately
+            startCooldownCountdown(creds.remainingMs || 10 * 60 * 1000);
+
+            if (!mqttClient || !mqttClient.connected) {
+                mqttClient = await new Promise((resolve, reject) => {
+                    const client = mqtt.connect(creds.brokerUrl, {
+                        username: creds.username,
+                        password: creds.password,
+                        clientId: "cvews_web_" + Math.random().toString(16).slice(2, 10),
+                        clean: true,
+                        reconnectPeriod: 0
+                    });
+
+                    const timeout = setTimeout(() => {
+                        client.end(true);
+                        reject(new Error("MQTT connection timed out"));
+                    }, 10000);
+
+                    client.on("connect", () => {
+                        clearTimeout(timeout);
+                        client.subscribe("pumphouse/dial/result", { qos: 1 }, (err) => {
+                            if (err) reject(err);
+                            else resolve(client);
+                        });
+                    });
+
+                    client.on("error", (err) => {
+                        clearTimeout(timeout);
+                        reject(err);
+                    });
+
+                    client.on("message", (_topic, payload) => {
+                        handleDialStatus(payload.toString());
+                    });
+                });
+            }
+
+            // Send trigger with retain: false so a reboot never triggers a stray dial
+            mqttClient.publish("pumphouse/dial/trigger", "dial", { qos: 1, retain: false });
+            banner.innerText = "DIAL-UP REQUEST SENT — WAITING FOR PUMPHOUSE PC...";
+        } catch (err) {
+            banner.className = "status-banner status-err";
+            banner.innerText = "DIAL-UP ERROR: " + err.message;
+        }
+    }
+
+    function handleDialStatus(raw) {
+        const banner = document.getElementById("statusBanner");
+
+        let msg;
+        try {
+            msg = JSON.parse(raw);
+        } catch {
+            msg = { status: raw, message: raw };
+        }
+
+        if (msg.status === "dialing") {
+            banner.className = "status-banner";
+            banner.innerText = msg.message || "DIALING PUMPHOUSE MODEM ON COM1...";
+        } else if (msg.status === "busy") {
+            banner.className = "status-banner status-err";
+            banner.innerText = msg.message || "DIAL-UP ALREADY IN PROGRESS.";
+        } else if (msg.status === "complete") {
+            banner.className = "status-banner status-ok";
+            banner.innerText = msg.message || "DIAL-UP COMPLETE! REFRESHING LOGS...";
+            setTimeout(loadData, 2000);
+        } else if (msg.status === "error") {
+            banner.className = "status-banner status-err";
+            banner.innerText = msg.message || "DIAL-UP FAILED.";
+        }
     }
 </script>
 </body>
