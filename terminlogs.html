@@ -42,7 +42,7 @@
 
         .controls-bar {
             display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center;
-            background: #232934; border: 1px solid #2d3748; border-radius: 8px; padding: 14px; margin-bottom: 28px;
+            background: #232934; border: 1px solid #2d3748; border-radius: 8px; padding: 14px; margin-bottom: 24px;
         }
         .controls-bar select, .controls-bar input {
             background: #1a1e24; color: #e2e8f0; border: 1px solid #4a5568; border-radius: 4px;
@@ -54,6 +54,112 @@
         }
         .btn-action:hover { background: #2b6cb0; }
         .btn-action:disabled { cursor: not-allowed; opacity: 0.6; }
+
+        /* Live Terminal Viewer & Big Window Modal */
+        .terminal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(5, 8, 12, 0.82);
+            z-index: 999;
+        }
+        .terminal-backdrop.active { display: block; }
+
+        .terminal-panel {
+            display: none;
+            background: #0b0e13;
+            border: 2px solid #2d3748;
+            border-radius: 8px;
+            margin-bottom: 28px;
+            overflow: hidden;
+            box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.85);
+        }
+        .terminal-panel.active { display: block; }
+        .terminal-panel.expanded {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: min(95vw, 1400px);
+            height: 85vh;
+            margin: 0;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            border-color: #4299e1;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.9);
+        }
+        .terminal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #161b22;
+            border-bottom: 1px solid #2d3748;
+            padding: 8px 14px;
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 0.8px;
+            color: #90cdf4;
+            text-transform: uppercase;
+            user-select: none;
+        }
+        .terminal-panel.expanded .terminal-header { cursor: pointer; }
+        .terminal-actions { display: flex; gap: 6px; }
+        .terminal-btn {
+            background: #2d3748;
+            color: #e2e8f0;
+            border: 1px solid #4a5568;
+            border-radius: 4px;
+            padding: 3px 10px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .terminal-btn:hover { background: #4a5568; }
+        .terminal-btn-expand { background: #2b6cb0; border-color: #4299e1; color: #fff; }
+        .terminal-btn-expand:hover { background: #3182ce; }
+        .terminal-output {
+            margin: 0;
+            padding: 14px;
+            height: 240px;
+            overflow-y: auto;
+            font-family: Consolas, 'Courier New', monospace;
+            font-size: 12.5px;
+            line-height: 1.45;
+            color: #39ff14;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .terminal-panel.expanded .terminal-output {
+            height: auto;
+            flex: 1;
+            font-size: 14px;
+            padding: 18px;
+        }
+
+
+        /* Text file viewer popup */
+        .txt-backdrop { display:none; position:fixed; inset:0; background:rgba(5,8,12,0.85); z-index:1100; }
+        .txt-backdrop.active { display:flex; align-items:center; justify-content:center; }
+        .txt-modal { width:min(95vw,1300px); height:88vh; background:#161b22; border:2px solid #4299e1; border-radius:8px; display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,0.9); overflow:hidden; }
+        .txt-head { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#1a1e24; border-bottom:1px solid #2d3748; color:#90cdf4; font-size:13px; font-weight:bold; letter-spacing:.8px; text-transform:uppercase; }
+        .txt-body { flex:1; display:flex; min-height:0; }
+        .txt-side { width:300px; border-right:1px solid #2d3748; display:flex; flex-direction:column; min-height:0; }
+        .txt-side input, .txt-toolbar input { background:#1a1e24; color:#e2e8f0; border:1px solid #4a5568; border-radius:4px; padding:7px 9px; font-size:13px; }
+        .txt-side input { margin:10px; }
+        .txt-list { flex:1; overflow-y:auto; }
+        .txt-item { padding:8px 12px; border-bottom:1px solid #232934; cursor:pointer; font-size:12px; }
+        .txt-item:hover { background:#232934; }
+        .txt-item.sel { background:#2b4a6f; }
+        .txt-item .nm { color:#e2e8f0; font-family:monospace; word-break:break-all; }
+        .txt-item .dt { color:#718096; margin-top:2px; font-size:11px; }
+        .txt-main { flex:1; display:flex; flex-direction:column; min-width:0; }
+        .txt-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px; border-bottom:1px solid #2d3748; font-size:12px; color:#a0aec0; }
+        .txt-toolbar input[type=text] { flex:1; min-width:180px; }
+        .txt-toolbar label { display:flex; align-items:center; gap:4px; cursor:pointer; }
+        .txt-view { flex:1; margin:0; padding:14px; overflow:auto; background:#0b0e13; color:#39ff14; font-family:Consolas,'Courier New',monospace; font-size:13px; line-height:1.45; white-space:pre-wrap; word-break:break-word; }
+        .txt-view mark { background:#d69e2e; color:#000; }
+        @media (max-width:768px) { .txt-body { flex-direction:column; } .txt-side { width:100%; max-height:35%; border-right:none; border-bottom:1px solid #2d3748; } }
 
         .section-title { font-size: 18px; color: #a0aec0; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-left: 4px solid #4299e1; padding-left: 10px; }
 
@@ -124,7 +230,53 @@
         </select>
         <input type="text" id="searchInput" placeholder="Search date, details, equipment...">
         <button class="btn-action" onclick="loadData()">Refresh Logs</button>
+        <button class="btn-action" style="background:#4a5568;" onclick="toggleTerminalPanel()">Live Terminal</button>
+        <button class="btn-action" style="background:#805ad5;" onclick="openTxtViewer()">Text Files</button>
         <button id="dialBtn" class="btn-action" style="background:#38a169;" onclick="requestDialup()">Request Dial-Up</button>
+    </div>
+
+
+    <div id="txtBackdrop" class="txt-backdrop" onclick="if(event.target===this)closeTxtViewer()">
+        <div class="txt-modal">
+            <div class="txt-head">
+                <span>Terminal Text Files (<span id="txtCount">0</span>)</span>
+                <div class="terminal-actions">
+                    <button class="terminal-btn" onclick="loadTxtList()">Reload</button>
+                    <button class="terminal-btn" onclick="closeTxtViewer()">Close</button>
+                </div>
+            </div>
+            <div class="txt-body">
+                <div class="txt-side">
+                    <input type="text" id="txtFileSearch" placeholder="Filter file names...">
+                    <div id="txtList" class="txt-list"></div>
+                </div>
+                <div class="txt-main">
+                    <div class="txt-toolbar">
+                        <input type="text" id="txtQuery" placeholder="Search inside file...">
+                        <label><input type="checkbox" id="txtOnlyMatches"> Matching lines only</label>
+                        <label><input type="checkbox" id="txtCase"> Match case</label>
+                        <span id="txtInfo"></span>
+                        <button class="terminal-btn" onclick="copyTxt()">Copy</button>
+                        <button class="terminal-btn" onclick="downloadTxt()">Download</button>
+                    </div>
+                    <pre id="txtView" class="txt-view">Select a file on the left.</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="terminalBackdrop" class="terminal-backdrop" onclick="setTerminalExpanded(false)"></div>
+
+    <div id="terminalPanel" class="terminal-panel">
+        <div class="terminal-header" onclick="onTerminalHeaderClick(event)">
+            <span>Live Modem Terminal (COM1)</span>
+            <div class="terminal-actions">
+                <button id="terminalExpandBtn" class="terminal-btn terminal-btn-expand" onclick="toggleTerminalExpanded()">Expand</button>
+                <button class="terminal-btn" onclick="clearTerminal()">Clear</button>
+                <button class="terminal-btn" onclick="hideTerminalPanel()">Close</button>
+            </div>
+        </div>
+        <pre id="liveTerminal" class="terminal-output"></pre>
     </div>
 
     <div class="section-title">Historical Summary (Digital LCD Readouts)</div>
@@ -210,10 +362,75 @@
     document.getElementById("equipmentFilter").addEventListener("change", renderDashboard);
     document.getElementById("typeFilter").addEventListener("change", renderDashboard);
     document.getElementById("searchInput").addEventListener("input", renderDashboard);
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            setTerminalExpanded(false);
+            closeTxtViewer();
+        }
+    });
 
     function lockAndExit() {
         sessionStorage.removeItem("cvews_logs_auth");
         window.location.href = "index.html";
+    }
+
+    function toggleTerminalPanel() {
+        const panel = document.getElementById("terminalPanel");
+        if (panel.classList.contains("active")) {
+            hideTerminalPanel();
+        } else {
+            panel.classList.add("active");
+            const pre = document.getElementById("liveTerminal");
+            pre.scrollTop = pre.scrollHeight;
+        }
+    }
+
+    function hideTerminalPanel() {
+        setTerminalExpanded(false);
+        document.getElementById("terminalPanel").classList.remove("active");
+    }
+
+    function setTerminalExpanded(expanded) {
+        const panel = document.getElementById("terminalPanel");
+        const backdrop = document.getElementById("terminalBackdrop");
+        const btn = document.getElementById("terminalExpandBtn");
+        const pre = document.getElementById("liveTerminal");
+
+        if (expanded) {
+            panel.classList.add("active", "expanded");
+            backdrop.classList.add("active");
+            btn.innerText = "Restore";
+        } else {
+            panel.classList.remove("expanded");
+            backdrop.classList.remove("active");
+            btn.innerText = "Expand";
+        }
+        pre.scrollTop = pre.scrollHeight;
+    }
+
+    function toggleTerminalExpanded() {
+        const isExpanded = document.getElementById("terminalPanel").classList.contains("expanded");
+        setTerminalExpanded(!isExpanded);
+    }
+
+    function onTerminalHeaderClick(e) {
+        if (e.target.closest("button")) return;
+        const panel = document.getElementById("terminalPanel");
+        if (panel.classList.contains("expanded")) {
+            setTerminalExpanded(false);
+        }
+    }
+
+    function appendTerminal(text) {
+        const panel = document.getElementById("terminalPanel");
+        const pre = document.getElementById("liveTerminal");
+        panel.classList.add("active");
+        pre.textContent += text;
+        pre.scrollTop = pre.scrollHeight;
+    }
+
+    function clearTerminal() {
+        document.getElementById("liveTerminal").textContent = "";
     }
 
     function startCooldownCountdown(remainingMs) {
@@ -300,7 +517,6 @@
         banner.className = "status-banner status-ok";
         banner.innerText = `LOADED ${allRecords.length.toLocaleString()} UNIQUE RECORDS FROM ${files.length} CSV FILE(S)`;
 
-        // Update "Most Recent File Uploaded" status bar
         const uploadBanner = document.getElementById("lastUploadBanner");
         const recent = payload.mostRecentFile || (files.length
             ? files.reduce((latest, cur) => new Date(cur.lastUpdated) > new Date(latest.lastUpdated) ? cur : latest)
@@ -312,7 +528,6 @@
             uploadBanner.innerText = "MOST RECENT FILE UPLOADED: No CSV files found in Drive folder.";
         }
 
-        // Sync global 10-minute cooldown button state
         if (typeof payload.remainingCooldownMs === "number") {
             startCooldownCountdown(payload.remainingCooldownMs);
         }
@@ -448,6 +663,115 @@
         }).join("");
     }
 
+
+    // ---------- Text file viewer ----------
+    let txtFiles = [];
+    let txtCurrent = null; // {id,name,content}
+
+    function escHtml(t) { return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+    function openTxtViewer() {
+        document.getElementById("txtBackdrop").classList.add("active");
+        if (!txtFiles.length) loadTxtList();
+    }
+    function closeTxtViewer() { document.getElementById("txtBackdrop").classList.remove("active"); }
+
+    async function loadTxtList() {
+        const list = document.getElementById("txtList");
+        list.innerHTML = '<div style="padding:12px;color:#718096;font-size:12px;">Loading...</div>';
+        try {
+            const resp = await fetch(`${WEB_APP_URL}?action=listTxt`);
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const data = await resp.json();
+            if (data.error) throw new Error(data.error);
+            txtFiles = (data.files || []).slice().sort((a, b) => new Date(b.lastUpdated) - new Date(a.lastUpdated));
+            document.getElementById("txtCount").innerText = txtFiles.length;
+            renderTxtList();
+        } catch (err) {
+            list.innerHTML = `<div style="padding:12px;color:#fc8181;font-size:12px;">Error: ${escHtml(err.message)}</div>`;
+        }
+    }
+
+    function renderTxtList() {
+        const q = document.getElementById("txtFileSearch").value.toLowerCase();
+        const rows = txtFiles.filter(f => f.name.toLowerCase().includes(q));
+        const list = document.getElementById("txtList");
+        if (!rows.length) { list.innerHTML = '<div style="padding:12px;color:#718096;font-size:12px;">No .txt files.</div>'; return; }
+        list.innerHTML = rows.map(f => `
+            <div class="txt-item ${txtCurrent && txtCurrent.id === f.id ? "sel" : ""}" data-id="${escHtml(f.id)}">
+                <div class="nm">${escHtml(f.name)}</div>
+                <div class="dt">${escHtml(formatUploadTimestamp(f.lastUpdated))}${f.size ? " • " + Math.round(f.size / 1024) + " KB" : ""}</div>
+            </div>`).join("");
+    }
+
+    async function openTxtFile(id) {
+        const view = document.getElementById("txtView");
+        view.textContent = "Loading...";
+        try {
+            const resp = await fetch(`${WEB_APP_URL}?action=getTxt&id=${encodeURIComponent(id)}`);
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const data = await resp.json();
+            if (data.error) throw new Error(data.error);
+            txtCurrent = { id, name: data.name, content: data.content || "" };
+            renderTxtList();
+            renderTxtView();
+        } catch (err) {
+            view.textContent = "Error: " + err.message;
+        }
+    }
+
+    function renderTxtView() {
+        const view = document.getElementById("txtView");
+        const info = document.getElementById("txtInfo");
+        if (!txtCurrent) return;
+        const q = document.getElementById("txtQuery").value;
+        const onlyMatches = document.getElementById("txtOnlyMatches").checked;
+        const matchCase = document.getElementById("txtCase").checked;
+        const lines = txtCurrent.content.split(/\r?\n/);
+
+        if (!q) {
+            view.textContent = txtCurrent.content;
+            info.innerText = `${lines.length.toLocaleString()} lines`;
+            return;
+        }
+        const needle = matchCase ? q : q.toLowerCase();
+        const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), matchCase ? "g" : "gi");
+        let hits = 0;
+        const out = [];
+        lines.forEach((line, i) => {
+            const has = (matchCase ? line : line.toLowerCase()).includes(needle);
+            if (has) hits++;
+            if (onlyMatches && !has) return;
+            const prefix = onlyMatches ? String(i + 1).padStart(6) + "  " : "";
+            out.push(prefix + (has ? escHtml(line).replace(new RegExp(escHtml(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), matchCase ? "g" : "gi"), m => `<mark>${m}</mark>`) : escHtml(line)));
+        });
+        view.innerHTML = out.join("\n");
+        info.innerText = `${hits.toLocaleString()} matching line(s) of ${lines.length.toLocaleString()}`;
+        const first = view.querySelector("mark");
+        if (first) first.scrollIntoView({ block: "center" });
+    }
+
+    function copyTxt() {
+        if (txtCurrent) navigator.clipboard.writeText(txtCurrent.content);
+    }
+    function downloadTxt() {
+        if (!txtCurrent) return;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([txtCurrent.content], { type: "text/plain" }));
+        a.download = txtCurrent.name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+
+    document.getElementById("txtFileSearch").addEventListener("input", renderTxtList);
+    document.getElementById("txtQuery").addEventListener("input", renderTxtView);
+    document.getElementById("txtOnlyMatches").addEventListener("change", renderTxtView);
+    document.getElementById("txtCase").addEventListener("change", renderTxtView);
+    document.getElementById("txtList").addEventListener("click", e => {
+        const item = e.target.closest(".txt-item");
+        if (item) openTxtFile(item.dataset.id);
+    });
+
     async function requestDialup() {
         const btn = document.getElementById("dialBtn");
         const banner = document.getElementById("statusBanner");
@@ -473,8 +797,10 @@
                 return;
             }
 
-            // Start the 10-minute global cooldown countdown immediately
             startCooldownCountdown(creds.remainingMs || 10 * 60 * 1000);
+
+            clearTerminal();
+            appendTerminal(`[${new Date().toLocaleTimeString()}] Connecting to EMQX broker...\n`);
 
             if (!mqttClient || !mqttClient.connected) {
                 mqttClient = await new Promise((resolve, reject) => {
@@ -510,12 +836,13 @@
                 });
             }
 
-            // Send trigger with retain: false so a reboot never triggers a stray dial
             mqttClient.publish("pumphouse/dial/trigger", "dial", { qos: 1, retain: false });
             banner.innerText = "DIAL-UP REQUEST SENT — WAITING FOR PUMPHOUSE PC...";
+            appendTerminal(`[${new Date().toLocaleTimeString()}] Trigger sent. Waiting for COM1 output...\n`);
         } catch (err) {
             banner.className = "status-banner status-err";
             banner.innerText = "DIAL-UP ERROR: " + err.message;
+            appendTerminal(`\n[ERROR] ${err.message}\n`);
         }
     }
 
@@ -529,19 +856,25 @@
             msg = { status: raw, message: raw };
         }
 
-        if (msg.status === "dialing") {
+        if (msg.status === "log") {
+            appendTerminal(msg.message || "");
+        } else if (msg.status === "dialing") {
             banner.className = "status-banner";
             banner.innerText = msg.message || "DIALING PUMPHOUSE MODEM ON COM1...";
+            appendTerminal(`[STATUS] ${msg.message || "Dialing..."}\n`);
         } else if (msg.status === "busy") {
             banner.className = "status-banner status-err";
             banner.innerText = msg.message || "DIAL-UP ALREADY IN PROGRESS.";
+            appendTerminal(`[BUSY] ${msg.message || "Dial-up already in progress."}\n`);
         } else if (msg.status === "complete") {
             banner.className = "status-banner status-ok";
             banner.innerText = msg.message || "DIAL-UP COMPLETE! REFRESHING LOGS...";
+            appendTerminal(`\n[COMPLETE] ${msg.message || "Dial-up complete."}\n`);
             setTimeout(loadData, 2000);
         } else if (msg.status === "error") {
             banner.className = "status-banner status-err";
             banner.innerText = msg.message || "DIAL-UP FAILED.";
+            appendTerminal(`\n[ERROR] ${msg.message || "Dial-up failed."}\n`);
         }
     }
 </script>
